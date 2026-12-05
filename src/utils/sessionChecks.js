@@ -1,8 +1,6 @@
 import {
   DAILY_SESSION_LIMITS,
-  MAX_SLOT_GAMES_PER_SESSION,
   SESSION_RULES,
-  getSlotPlayStages,
 } from '../constants.js'
 import { getGameReturnedAmount } from './sessionCalculations.js'
 
@@ -171,69 +169,13 @@ export function validateStep(step, values, dailyLimit, playerIds = []) {
       }
     }
     if (!values.gameType && completedGames.length > 0) return null
-    if (!['slots', 'roulette', 'both'].includes(values.gameType)) {
+    if (!['roulette'].includes(values.gameType)) {
       return { field: 'gameType', message: 'Choose the games planned for this session.' }
     }
     if (!values.gameName?.trim()) {
       return { field: 'gameName', message: 'Enter the name of the game you plan to play.' }
     }
-    if (values.gameType === 'slots') {
-      if (!isEditing) {
-        const completedSlotCount = completedGames.filter((game) => game.gameType === 'slots').length
-        const lastGame = completedGames[completedGames.length - 1]
-        if (completedGames.length === 0) {
-          return { field: 'gameType', message: 'Start the session with a roulette game before playing slots.' }
-        }
-        if (completedSlotCount >= MAX_SLOT_GAMES_PER_SESSION) {
-          return { field: 'gameType', message: `Only ${MAX_SLOT_GAMES_PER_SESSION} slot games are allowed in a session.` }
-        }
-        if (lastGame?.gameType === 'slots') {
-          return { field: 'gameType', message: 'Record a roulette game before playing another slot game.' }
-        }
-      }
-      if (completedGames.some((game, index) => (
-        index !== editingIndex && game.gameType === 'slots' && game.gameName === values.gameName
-      ))) {
-        return { field: 'gameName', message: 'This slot game has already been played in this session.' }
-      }
-      if (values.slotGameStopped && !values.allowEarlyWinRecord) {
-        return { field: 'slotGameStopped', message: 'Start a new slot game after recording an early win.' }
-      }
-      const slotStages = getSlotPlayStages(values.gameName)
-      if (values.slotStageResults.length !== slotStages.length) {
-        return { field: 'slotStageResults', message: 'Record an outcome for each slot stake stage.' }
-      }
-      for (let index = 0; index < values.slotStageResults.length; index += 1) {
-        const stageResult = values.slotStageResults[index]
-        const stage = slotStages[index]
-        if (stageResult.status === 'won') {
-          const winInstance = Number(stageResult.winInstance)
-          const wonAmount = Number(stageResult.wonAmount)
-          if (!Number.isInteger(winInstance) || winInstance < 1 || winInstance > stage.plays) {
-            return { field: 'slotStageResults', message: `Enter the winning instance from 1 to 10 for the ₹${stage.amounts[0]} stage.` }
-          }
-          if (stageResult.wonAmount === '' || !Number.isFinite(wonAmount) || wonAmount < 0) {
-            return { field: 'slotStageResults', message: `Enter the won amount for the ₹${stage.amounts[0]} stage.` }
-          }
-          if (winInstance < stage.plays) {
-            if (values.allowEarlyWinRecord) break
-            return { field: 'slotGameStopped', message: 'A win before completing a 10-play stage requires starting a new slot game.' }
-          }
-        } else if (stageResult.status === 'lost') {
-          const finalBalance = Number(stageResult.finalBalance)
-          if (stageResult.finalBalance === '' || !Number.isFinite(finalBalance) || finalBalance < 0) {
-            return { field: 'slotStageResults', message: `Enter the final balance for the ₹${stage.amounts[0]} stage.` }
-          }
-        } else {
-          return { field: 'slotStageResults', message: `Choose won or lost for the ₹${stage.amounts[0]} stage.` }
-        }
-      }
-      if (!values.slotRecordConfirmed) {
-        return { field: 'slotStageResults', message: 'Select Add record to save the slot stage outcomes.' }
-      }
-    }
-
-    if (values.gameType === 'roulette' || values.gameType === 'both') {
+    if (values.gameType === 'roulette') {
       const base = Number(values.rouletteBase)
       if (!Number.isFinite(base) || base <= 0 || base > SESSION_RULES.rouletteBaseMax) {
         return { field: 'rouletteBase', message: 'The roulette base amount must be greater than ₹0 and no more than ₹200.' }

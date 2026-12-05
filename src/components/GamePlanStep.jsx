@@ -21,21 +21,15 @@ import {
   TextInput,
 } from './FormPrimitives'
 import {
-  MAX_SLOT_GAMES_PER_SESSION,
   ROULETTE_GAME_NAMES,
   SESSION_RULES,
-  SLOT_GAME_NAMES,
-  SLOT_STAKE_AMOUNTS_BY_GAME,
-  getSlotPlayStages,
 } from '../constants'
 import {
   getGameReturnedAmount,
   getRouletteInvestment,
-  getSlotInvestment,
   getTotalReturnedAmount,
 } from '../utils/sessionCalculations'
 import { getSessionStopReason, getSessionStopStatus } from '../utils/sessionChecks'
-import { getSlotStageBalances } from '../utils/slotCalculations'
 
 const AutomaticLimits = styled.div`
   display: grid;
@@ -157,8 +151,8 @@ const BreakdownRing = styled.div`
   display: grid;
   place-items: center;
   border-radius: 50%;
-  background: ${({ $hasAmount, $slotsPercent }) => ($hasAmount
-    ? `conic-gradient(#c8f169 0 ${$slotsPercent}%, #67b4a1 ${$slotsPercent}% 100%)`
+  background: ${({ $hasAmount, $roulettePercent }) => ($hasAmount
+    ? `conic-gradient(#c8f169 0 ${$roulettePercent}%, #67b4a1 ${$roulettePercent}% 100%)`
     : '#344238')};
 
   &::before {
@@ -212,34 +206,6 @@ const PlayedGameRow = styled.div`
 
   @media (max-width: 600px) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-`
-
-const SlotStageRow = styled.div`
-  display: grid;
-  grid-template-columns: minmax(120px, 1fr) repeat(3, minmax(120px, 1fr));
-  align-items: end;
-  gap: 10px;
-  padding: 12px;
-  border: 1px solid #303d35;
-  border-radius: 8px;
-  background: #1a2420;
-
-  @media (max-width: 700px) {
-    grid-template-columns: minmax(0, 1fr);
-  }
-`
-
-const SlotStageDescription = styled.div`
-  display: grid;
-  gap: 5px;
-  align-self: center;
-  color: #aab6ad;
-  font-size: 11px;
-
-  strong {
-    color: #d5ded7;
-    font-size: 12px;
   }
 `
 
@@ -357,7 +323,7 @@ const SavedGameRecord = styled.details`
   }
 `
 
-const SavedSlotDetailRow = styled.div`
+const SavedGameDetailRow = styled.div`
   display: flex;
   justify-content: space-between;
   gap: 12px;
@@ -384,15 +350,6 @@ const PlayedGamesDialog = styled(ModalDialog)`
   }
 `
 
-const StageBalanceSummary = styled.div`
-  display: flex;
-  grid-column: 1 / -1;
-  flex-wrap: wrap;
-  gap: 8px 18px;
-  color: #aab6ad;
-  font-size: 10px;
-`
-
 function formatBalance(amount) {
   return amount === null || !Number.isFinite(amount)
     ? '—'
@@ -408,8 +365,6 @@ export function GamePlanStep({
   errors,
   onChange,
   onPlayedGameChange,
-  onSlotStageChange,
-  onAddSlotRecord,
   onAddRouletteRecord,
   onAddPlayedGame,
   onRemovePlayedGame,
@@ -420,44 +375,20 @@ export function GamePlanStep({
   const [trackerOpen, setTrackerOpen] = useState(false)
   const closeTrackerButtonRef = useRef(null)
   const previousSelection = useRef({ gameType: values.gameType, gameName: values.gameName })
-  const includeSlots = values.gameType === 'slots'
   const includeRoulette = values.gameType === 'roulette'
   const playedGames = values.playedGames || []
-  const slotStageResults = values.slotStageResults || []
-  const slotStakeAmounts = SLOT_STAKE_AMOUNTS_BY_GAME[values.gameName] || []
-  const slotStages = slotStakeAmounts.map((amount) => ({ plays: 10, amounts: [amount] }))
   const completedGames = values.completedGames || []
-  const completedSlotCount = completedGames.filter((game) => game.gameType === 'slots').length
   const lastCompletedGame = completedGames[completedGames.length - 1]
-  const playedSlotNames = new Set(completedGames
-    .filter((game, index) => (
-      game.gameType === 'slots' && index !== values.editingCompletedGameIndex
-    ))
-    .map((game) => game.gameName))
   const playedRouletteNames = new Set(completedGames
     .filter((game, index) => (
       game.gameType === 'roulette' && index !== values.editingCompletedGameIndex
     ))
     .map((game) => game.gameName))
-  const slotsMustWaitForRoulette = lastCompletedGame?.gameType === 'slots'
-  const slotsUnavailable = completedGames.length === 0
-    || completedSlotCount >= MAX_SLOT_GAMES_PER_SESSION
-    || slotsMustWaitForRoulette
   const sessionStopReason = getSessionStopReason(completedGames, values.depositAmount)
-  const slotStageBalances = getSlotStageBalances(
-    slotStageResults,
-    values.gameStartingBalance || values.depositAmount,
-    values.gameName,
-  )
   const lastPlayedGame = playedGames[playedGames.length - 1]
-  const hasRecordedActivity = includeSlots
-    ? slotStageResults.some((stage) => (
-      stage.status !== 'pending' || stage.winInstance || stage.wonAmount || stage.finalBalance
-    ))
-    : (
-      playedGames.some((game) => game.status !== 'pending' || Boolean(game.placed.trim()) || Boolean(game.amount))
-      || Boolean(values.rouletteFinalBalance)
-    )
+  const hasRecordedActivity = playedGames.some((game) => (
+    game.status !== 'pending' || Boolean(game.placed.trim()) || Boolean(game.amount)
+  )) || Boolean(values.rouletteFinalBalance)
   const gameModeSelectionDisabled = hasRecordedActivity || Boolean(sessionStopReason)
   const canAddPlayedGame = Boolean(values.gameName?.trim())
     && playedGames.length < 40
@@ -481,26 +412,11 @@ export function GamePlanStep({
     ? Math.max(0, Math.min(100, (lossReached / stopLossTarget) * 100))
     : 0
   const isEditingCompletedGame = Number.isInteger(values.editingCompletedGameIndex)
-  const slotsInvested = completedGames
-    .filter((game) => game.gameType === 'slots')
-    .reduce((total, game) => total + getSlotInvestment(game.slotStageResults || [], game.gameName), 0)
-    + (includeSlots ? getSlotInvestment(slotStageResults, values.gameName) : 0)
   const rouletteInvested = completedGames
     .filter((game) => game.gameType === 'roulette')
     .reduce((total, game) => total + getRouletteInvestment(game.playedGames || []), 0)
     + (includeRoulette ? getRouletteInvestment(playedGames) : 0)
-  const totalInvested = slotsInvested + rouletteInvested
-  const slotsInvestmentPercent = totalInvested > 0 ? (slotsInvested / totalInvested) * 100 : 0
-  const slotsReturned = completedGames
-    .filter((game) => game.gameType === 'slots')
-    .reduce((total, game) => total + getGameReturnedAmount(game), 0)
-    + (includeSlots
-      ? getGameReturnedAmount({
-        gameType: 'slots',
-        startingBalance: values.gameStartingBalance || values.depositAmount,
-        slotStageResults,
-      })
-      : 0)
+  const totalInvested = rouletteInvested
   const rouletteReturned = completedGames
     .filter((game) => game.gameType === 'roulette')
     .reduce((total, game) => total + getGameReturnedAmount(game), 0)
@@ -512,8 +428,7 @@ export function GamePlanStep({
         playedGames,
       })
       : 0)
-  const totalReturned = slotsReturned + rouletteReturned
-  const slotsReturnPercent = totalReturned > 0 ? (slotsReturned / totalReturned) * 100 : 0
+  const totalReturned = rouletteReturned
 
   function closeTracker() {
     if (isEditingCompletedGame) onCancelCompletedGameEdit()
@@ -575,10 +490,10 @@ export function GamePlanStep({
               <span>{formatBalance(profitReached)} of {formatBalance(profitTarget)} stop profit</span>
             </div>
           </ProfitProgressCard>
-          <ProfitProgressCard role="group" aria-label={`Total amount placed ${formatBalance(totalInvested)}; slots ${formatBalance(slotsInvested)}, roulette ${formatBalance(rouletteInvested)}`}>
+          <ProfitProgressCard role="group" aria-label={`Total amount placed ${formatBalance(totalInvested)}`}>
             <BreakdownRing
               $hasAmount={totalInvested > 0}
-              $slotsPercent={slotsInvestmentPercent}
+              $roulettePercent={100}
               aria-hidden="true"
             >
               <div><strong>{formatCompactBalance(totalInvested)}</strong><small>placed</small></div>
@@ -586,7 +501,7 @@ export function GamePlanStep({
             <div>
               <strong>Amount invested</strong>
               <span>Total stakes placed: {formatBalance(totalInvested)}</span>
-              <span>Slots {formatBalance(slotsInvested)} · Roulette {formatBalance(rouletteInvested)}</span>
+              <span>Roulette {formatBalance(rouletteInvested)}</span>
             </div>
           </ProfitProgressCard>
           <ProfitProgressCard role="group" aria-label={`Stop loss reached ${formatBalance(lossReached)} of ${formatBalance(stopLossTarget)}`}>
@@ -599,10 +514,10 @@ export function GamePlanStep({
               <span>Limit: {formatBalance(stopLossTarget)}</span>
             </div>
           </ProfitProgressCard>
-          <ProfitProgressCard role="group" aria-label={`Total amount returned ${formatBalance(totalReturned)}; slots ${formatBalance(slotsReturned)}, roulette ${formatBalance(rouletteReturned)}`}>
+          <ProfitProgressCard role="group" aria-label={`Total amount returned ${formatBalance(totalReturned)}`}>
             <BreakdownRing
               $hasAmount={totalReturned > 0}
-              $slotsPercent={slotsReturnPercent}
+              $roulettePercent={100}
               aria-hidden="true"
             >
               <div><strong>{formatCompactBalance(totalReturned)}</strong><small>returned</small></div>
@@ -610,7 +525,7 @@ export function GamePlanStep({
             <div>
               <strong>Amount returned</strong>
               <span>Total returned: {formatBalance(totalReturned)}</span>
-              <span>Slots {formatBalance(slotsReturned)} · Roulette {formatBalance(rouletteReturned)}</span>
+              <span>Roulette {formatBalance(rouletteReturned)}</span>
             </div>
           </ProfitProgressCard>
         </ProfitProgress>
@@ -630,9 +545,6 @@ export function GamePlanStep({
           <FieldLabel htmlFor="game-type">{completedGames.length > 0 && !values.gameType ? 'Select the next game mode' : 'Games planned for this session'} <RequiredTag>REQUIRED</RequiredTag></FieldLabel>
           <SelectInput id="game-type" name="gameType" value={values.gameType} onChange={onChange} required aria-invalid={Boolean(errors.gameType)} disabled={gameModeSelectionDisabled}>
             <option value="">Select planned games</option>
-            <option value="slots" disabled={slotsUnavailable || gameModeSelectionDisabled}>
-              Slots{slotsUnavailable || gameModeSelectionDisabled ? ' (disabled)' : ''}
-            </option>
             <option value="roulette" disabled={gameModeSelectionDisabled}>
               Roulette{gameModeSelectionDisabled ? ' (disabled)' : ''}
             </option>
@@ -641,33 +553,27 @@ export function GamePlanStep({
           {!values.gameType && (
             <Hint>
               {completedGames.length === 0
-                ? 'Start with Roulette; slots can be selected after a roulette game is recorded.'
-                : completedSlotCount >= MAX_SLOT_GAMES_PER_SESSION
-                  ? `The ${MAX_SLOT_GAMES_PER_SESSION}-slot session limit is reached.`
-                  : slotsMustWaitForRoulette
-                    ? 'Record a roulette game before selecting another slot game.'
-                    : 'Select the next game mode and game name, or continue to review your saved records.'}
+                ? 'Select Roulette and enter the game name.'
+                : 'Select the next Roulette game or continue to review your saved records.'}
             </Hint>
           )}
         </Field>
 
-        {(includeSlots || includeRoulette) && (
+        {includeRoulette && (
           <Field $wide>
-            <FieldLabel htmlFor="game-name">{includeSlots ? 'Slot game name' : 'Roulette game name'} <RequiredTag>REQUIRED</RequiredTag></FieldLabel>
+            <FieldLabel htmlFor="game-name">Roulette game name <RequiredTag>REQUIRED</RequiredTag></FieldLabel>
             <SelectInput
               id="game-name"
               name="gameName"
               value={values.gameName}
               onChange={onChange}
               aria-invalid={Boolean(errors.gameName)}
-              disabled={hasRecordedActivity || values.slotGameStopped}
+              disabled={hasRecordedActivity}
               required
             >
-              <option value="">{includeSlots ? 'Select a slot game' : 'Select a Roulette game'}</option>
-              {(includeSlots ? SLOT_GAME_NAMES : ROULETTE_GAME_NAMES).map((gameName) => {
-                const alreadyPlayed = includeSlots
-                  ? playedSlotNames.has(gameName)
-                  : playedRouletteNames.has(gameName)
+              <option value="">Select a Roulette game</option>
+              {ROULETTE_GAME_NAMES.map((gameName) => {
+                const alreadyPlayed = playedRouletteNames.has(gameName)
 
                 return (
                   <option key={gameName} value={gameName} disabled={alreadyPlayed}>
@@ -680,13 +586,11 @@ export function GamePlanStep({
           </Field>
         )}
 
-        {(includeSlots || includeRoulette) && values.gameName && (
+        {includeRoulette && values.gameName && (
           <Field $wide>
             <AddPlayedGameButton type="button" onClick={() => setTrackerOpen(true)}>
-              {includeSlots ? 'Open slot play tracker' : 'Open played games'}
+              Open played games
             </AddPlayedGameButton>
-            {!trackerOpen && errors.slotGameStopped && <ErrorMessage role="alert">{errors.slotGameStopped}</ErrorMessage>}
-            {!trackerOpen && errors.slotStageResults && <ErrorMessage role="alert">{errors.slotStageResults}</ErrorMessage>}
             {!trackerOpen && errors.playedGames && <ErrorMessage role="alert">{errors.playedGames}</ErrorMessage>}
             {!trackerOpen && errors.rouletteFinalBalance && <ErrorMessage role="alert">{errors.rouletteFinalBalance}</ErrorMessage>}
           </Field>
@@ -695,14 +599,9 @@ export function GamePlanStep({
           <SavedGameDetails aria-label="Played details">
             <RiskLimitTitle>Played details</RiskLimitTitle>
             {completedGames.map((completedGame, gameIndex) => {
-              const stageResults = completedGame.slotStageResults || []
-              const isSlotRecord = completedGame.gameType === 'slots'
               const stopStatus = getSessionStopStatus(completedGame.finalBalance, values.depositAmount)
               const depositReturned = Number(values.depositAmount) > 0
                 && getTotalReturnedAmount(completedGames.slice(0, gameIndex + 1)) >= Number(values.depositAmount)
-              const balances = isSlotRecord
-                ? getSlotStageBalances(stageResults, completedGame.startingBalance ?? values.depositAmount, completedGame.gameName)
-                : []
 
               return (
                 <SavedGameRecord
@@ -710,35 +609,19 @@ export function GamePlanStep({
                   open={gameIndex === completedGames.length - 1}
                 >
                   <summary>
-                    <strong>{completedGame.gameName} · {isSlotRecord ? 'Slots' : 'Roulette'} · Starting balance {formatBalance(Number(completedGame.startingBalance))}</strong>
+                    <strong>{completedGame.gameName} · Roulette · Starting balance {formatBalance(Number(completedGame.startingBalance))}</strong>
                   </summary>
-                  {isSlotRecord ? stageResults.map((stageResult, index) => {
-                    if (stageResult.status === 'pending') return null
-                    const outcome = stageResult.status === 'won'
-                      ? `Won · instance ${stageResult.winInstance} · Gross payout ${formatBalance(Number(stageResult.wonAmount))}`
-                      : 'Loss'
-
-                    return (
-                      <SavedSlotDetailRow key={index}>
-                        <strong>Stage {index + 1} · Stake ₹{(SLOT_STAKE_AMOUNTS_BY_GAME[completedGame.gameName] || [10, 25, 40, 50])[index]} · Entry amount {formatBalance(balances[index].entryAmount)}</strong>
-                        <span>{outcome} · Final balance {formatBalance(balances[index].finalBalance)}</span>
-                      </SavedSlotDetailRow>
-                    )
-                  }) : (
-                    <>
-                      {(completedGame.playedGames || []).map((play) => (
-                        <SavedSlotDetailRow key={play.instance}>
-                          <strong>Play {play.instance} · Entry ₹{play.amount}</strong>
-                          <span>{play.status} · {play.placed}</span>
-                        </SavedSlotDetailRow>
-                      ))}
-                      <SavedSlotDetailRow>
-                        <strong>Base amount ₹{completedGame.rouletteBase}</strong>
-                        <span>Final balance {formatBalance(Number(completedGame.finalBalance))}</span>
-                      </SavedSlotDetailRow>
-                    </>
-                  )}
-                  <SavedSlotDetailRow>
+                  {(completedGame.playedGames || []).map((play) => (
+                    <SavedGameDetailRow key={play.instance}>
+                      <strong>Play {play.instance} · Entry ₹{play.amount}</strong>
+                      <span>{play.status} · {play.placed}</span>
+                    </SavedGameDetailRow>
+                  ))}
+                  <SavedGameDetailRow>
+                    <strong>Base amount ₹{completedGame.rouletteBase}</strong>
+                    <span>Final balance {formatBalance(Number(completedGame.finalBalance))}</span>
+                  </SavedGameDetailRow>
+                  <SavedGameDetailRow>
                     <strong>Stop-limit check</strong>
                     <span>
                       {!stopStatus
@@ -751,7 +634,7 @@ export function GamePlanStep({
                               ? 'Total returned reached the initial deposit.'
                             : 'Stop loss and stop profit not reached.'}
                     </span>
-                  </SavedSlotDetailRow>
+                  </SavedGameDetailRow>
                   <SavedGameActions>
                     <UpdateSavedGameButton
                       type="button"
@@ -786,7 +669,7 @@ export function GamePlanStep({
           </SavedGameDetails>
         )}
       </FieldGrid>
-      {trackerOpen && (includeSlots || includeRoulette) && values.gameName && createPortal(
+      {trackerOpen && includeRoulette && values.gameName && createPortal(
         <ModalOverlay onMouseDown={(event) => {
           if (event.target === event.currentTarget) closeTracker()
         }}>
@@ -795,110 +678,8 @@ export function GamePlanStep({
             aria-modal="true"
             aria-labelledby="played-games-title"
           >
-            <h2 id="played-games-title">{includeSlots ? 'Slot play tracker' : 'Played games'}</h2>
+            <h2 id="played-games-title">Played games</h2>
             <p>{values.gameName}</p>
-            {includeSlots && (
-              <PlayedGames aria-label="Played game transactions">
-                <PlayedGamesHeading>
-                  <RiskLimitTitle>Slot play tracker</RiskLimitTitle>
-                  <Hint>Each stage is 10 plays at a fixed stake.</Hint>
-                </PlayedGamesHeading>
-                <TrackerNotice>
-                  The first game starts with the session deposit; each later game starts with the previous game’s final balance. Entry amount is stake × plays reached. On a win, final balance is starting balance − entry amount + gross payout. On a loss, enter the final balance. A win before the 10th play stops this game.
-                </TrackerNotice>
-                {errors.slotGameStopped && <ErrorMessage role="alert">{errors.slotGameStopped}</ErrorMessage>}
-                {errors.slotStageResults && <ErrorMessage role="alert">{errors.slotStageResults}</ErrorMessage>}
-                {slotStages.map((stage, index) => {
-                  const stageResult = slotStageResults[index] || {
-                    status: 'pending',
-                    winInstance: '',
-                    wonAmount: '',
-                    finalBalance: '',
-                  }
-                  const stoppedStageIndex = slotStageResults.findIndex((result) => (
-                    result.status === 'won' && result.winInstance && Number(result.winInstance) < stage.plays
-                  ))
-                  const stageDisabled = values.slotGameStopped && index > stoppedStageIndex
-                  return (
-                    <SlotStageRow key={index}>
-                      <SlotStageDescription>
-                        <strong>Stage {index + 1}</strong>
-                        <span>{stage.plays} plays × ₹{stage.amounts[0]}</span>
-                      </SlotStageDescription>
-                      <TransactionField htmlFor={`slot-stage-status-${index}`}>
-                        Outcome
-                        <SelectInput
-                          id={`slot-stage-status-${index}`}
-                          value={stageResult.status}
-                          onChange={(event) => onSlotStageChange(index, 'status', event.currentTarget.value)}
-                          disabled={stageDisabled}
-                        >
-                          <option value="pending">Choose outcome</option>
-                          <option value="won">Won</option>
-                          <option value="lost">Loss</option>
-                        </SelectInput>
-                      </TransactionField>
-                      {stageResult.status === 'won' && (
-                        <>
-                          <TransactionField htmlFor={`slot-stage-instance-${index}`}>
-                            Winning instance
-                            <SelectInput
-                              id={`slot-stage-instance-${index}`}
-                              value={stageResult.winInstance}
-                              onChange={(event) => onSlotStageChange(index, 'winInstance', event.currentTarget.value)}
-                              disabled={stageDisabled}
-                            >
-                              <option value="">Select instance</option>
-                              {Array.from({ length: stage.plays }, (_, instance) => (
-                                <option key={instance + 1} value={instance + 1}>{instance + 1}</option>
-                              ))}
-                            </SelectInput>
-                          </TransactionField>
-                          <TransactionField htmlFor={`slot-stage-won-amount-${index}`}>
-                            Won amount
-                            <TextInput
-                              id={`slot-stage-won-amount-${index}`}
-                              type="number"
-                              min="0"
-                              step="any"
-                              inputMode="decimal"
-                              value={stageResult.wonAmount}
-                              onChange={(event) => onSlotStageChange(index, 'wonAmount', event.currentTarget.value)}
-                              placeholder="0.00"
-                              disabled={stageDisabled}
-                            />
-                          </TransactionField>
-                        </>
-                      )}
-                      {stageResult.status === 'lost' && (
-                        <TransactionField htmlFor={`slot-stage-final-balance-${index}`}>
-                          Final balance
-                          <TextInput
-                            id={`slot-stage-final-balance-${index}`}
-                            type="number"
-                            min="0"
-                            step="any"
-                            inputMode="decimal"
-                            value={stageResult.finalBalance}
-                            onChange={(event) => onSlotStageChange(index, 'finalBalance', event.currentTarget.value)}
-                            placeholder="0.00"
-                            disabled={stageDisabled}
-                          />
-                        </TransactionField>
-                      )}
-                      <StageBalanceSummary>
-                        <span>Starting balance: {formatBalance(slotStageBalances[index].startingBalance)}</span>
-                        <span>{stageResult.status === 'pending' ? 'Planned entry amount' : 'Entry amount'}: {formatBalance(slotStageBalances[index].entryAmount)}</span>
-                        <span>Final balance: {formatBalance(slotStageBalances[index].finalBalance)}</span>
-                      </StageBalanceSummary>
-                    </SlotStageRow>
-                  )
-                })}
-                {values.slotGameStopped && (
-                  <TrackerNotice $warning role="alert">This game stopped on an early win. Add the record to save these results and choose another game.</TrackerNotice>
-                )}
-              </PlayedGames>
-            )}
             {includeRoulette && (
               <PlayedGames aria-label="Played game transactions">
                 <TransactionField htmlFor="roulette-base">
@@ -1002,17 +783,6 @@ export function GamePlanStep({
               </PlayedGames>
             )}
             <ModalActions>
-              {includeSlots && (
-                <ModalButton
-                  $primary
-                  type="button"
-                  onClick={() => {
-                    if (onAddSlotRecord()) setTrackerOpen(false)
-                  }}
-                >
-                  {isEditingCompletedGame ? 'Update record' : 'Add record'}
-                </ModalButton>
-              )}
               {includeRoulette && (
                 <ModalButton
                   $primary
@@ -1032,7 +802,7 @@ export function GamePlanStep({
         </ModalOverlay>,
         document.body,
       )}
-      <InlineNote><NoteIcon aria-hidden="true">i</NoteIcon>Use the slot play tracker to record each 10-play stake stage. Roulette base amount: maximum ₹200.</InlineNote>
+      <InlineNote><NoteIcon aria-hidden="true">i</NoteIcon>Roulette base amount: maximum ₹200.</InlineNote>
     </section>
   )
 }

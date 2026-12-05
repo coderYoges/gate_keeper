@@ -6,7 +6,6 @@ import {
   PanelTitle,
   ErrorMessage,
 } from './FormPrimitives'
-import { SLOT_STAKE_AMOUNTS_BY_GAME } from '../constants'
 import { getTotalReturnedAmount } from '../utils/sessionCalculations'
 
 const ReviewList = styled.dl`
@@ -141,10 +140,7 @@ export function ReviewStep({ playerIds, values, onChange, outcome, onContinue, c
     : agentAmountNumber > maximumAgentReturn
       ? 'The agent amount cannot exceed 50% of the amount returned.'
       : ''
-  const completedSlotStages = (values.slotStageResults || []).filter((stage) => stage.status !== 'pending').length
-  const totalSlotStages = SLOT_STAKE_AMOUNTS_BY_GAME[values.gameName]?.length || 0
   const gamePlan = {
-    slots: `Slots (${values.gameName}): ${completedSlotStages}/${totalSlotStages} stake stages tracked`,
     roulette: `Roulette (${values.gameName}): base amount ₹${values.rouletteBase || '—'}`,
   }[values.gameType] || ((values.completedGames || []).length
     ? `${values.completedGames.length} game records saved`

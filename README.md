@@ -39,7 +39,6 @@ The pre-session demo asks players to check their mental and emotional readiness,
 - Maximum 2 sessions on weekdays and 4 on weekends.
 - At least 3 hours between sessions.
 - Maximum INR 15,000 deposited per session.
-- Slot amounts up to INR 50 and no more than 3 slot games per session.
 - Roulette base amount up to INR 200.
 - Stop and exit if losses exceed 50% of the session deposit or profit reaches INR 1,000.
 

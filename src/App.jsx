@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import styled from 'styled-components'
 import { onAuthStateChanged } from 'firebase/auth'
-import { getSlotPlayStages, STEP_LABELS } from './constants'
+import { STEP_LABELS } from './constants'
 import { DailyLimitsStep } from './components/DailyLimitsStep'
 import { FailureModal } from './components/FailureModal'
 import { FirebaseGoogleSignIn } from './components/FirebaseGoogleSignIn'
@@ -20,7 +20,6 @@ import {
   validateStep,
 } from './utils/sessionChecks'
 import { getTotalReturnedAmount } from './utils/sessionCalculations'
-import { getSlotGameFinalBalance } from './utils/slotCalculations'
 
 const initialValues = {
   playerId: '',
@@ -38,13 +37,10 @@ const initialValues = {
   rouletteBase: '',
   rouletteFinalBalance: '',
   playedGames: [],
-  slotStageResults: [],
   gameStartingBalance: '',
-  slotRecordConfirmed: false,
   rouletteRecordConfirmed: false,
   editingCompletedGameIndex: null,
   completedGames: [],
-  slotGameStopped: false,
 }
 
 function createPlayedGame(index) {
@@ -56,33 +52,11 @@ function createPlayedGame(index) {
   }
 }
 
-function createSlotStageResult(stage) {
-  return {
-    amount: String(stage.amounts[0]),
-    status: 'pending',
-    winInstance: '',
-    wonAmount: '',
-    finalBalance: '',
-  }
-}
-
-function getRecordedSlotStages(slotStageResults) {
-  const earlyWinIndex = slotStageResults.findIndex((stage) => (
-    stage.status === 'won' && stage.winInstance && Number(stage.winInstance) < 10
-  ))
-  return earlyWinIndex === -1 ? slotStageResults : slotStageResults.slice(0, earlyWinIndex + 1)
-}
-
 function getNextGameStartingBalance(completedGames, depositAmount) {
   const previousGame = completedGames[completedGames.length - 1]
   if (!previousGame) return depositAmount
 
   const finalBalance = previousGame.finalBalance
-    ?? getSlotGameFinalBalance(
-      previousGame.slotStageResults || [],
-      previousGame.startingBalance ?? depositAmount,
-      previousGame.gameName,
-    )
   const fallbackBalance = previousGame.startingBalance
   return finalBalance === null
     ? fallbackBalance === '' || fallbackBalance === null || fallbackBalance === undefined
@@ -91,25 +65,11 @@ function getNextGameStartingBalance(completedGames, depositAmount) {
     : String(finalBalance)
 }
 
-function createSlotGameRecord(values) {
-  const slotStageResults = getRecordedSlotStages(values.slotStageResults)
-  const startingBalance = values.gameStartingBalance || values.depositAmount
-  return {
-    gameType: 'slots',
-    gameName: values.gameName,
-    startingBalance,
-    finalBalance: getSlotGameFinalBalance(slotStageResults, startingBalance, values.gameName),
-    slotStageResults,
-  }
-}
-
 function recalculateCompletedGameBalances(completedGames, depositAmount) {
   let startingBalance = depositAmount
 
   return completedGames.map((game) => {
-    const finalBalance = game.gameType === 'slots'
-      ? getSlotGameFinalBalance(game.slotStageResults || [], startingBalance, game.gameName)
-      : game.finalBalance
+    const finalBalance = game.finalBalance
     const updatedGame = { ...game, startingBalance, finalBalance }
     startingBalance = finalBalance ?? startingBalance
     return updatedGame
@@ -667,21 +627,13 @@ export default function App() {
         rouletteBase: '',
         rouletteFinalBalance: '',
         playedGames: [],
-        slotStageResults: [],
         gameStartingBalance: '',
-        slotRecordConfirmed: false,
         rouletteRecordConfirmed: false,
-        slotGameStopped: false,
       } : {}),
       ...(name === 'gameName' ? {
         gameStartingBalance: value
           ? getNextGameStartingBalance(current.completedGames, current.depositAmount)
           : '',
-      } : {}),
-      ...(name === 'gameName' && current.gameType === 'slots' ? {
-        slotStageResults: value ? getSlotPlayStages(value).map(createSlotStageResult) : [],
-        slotRecordConfirmed: false,
-        slotGameStopped: false,
       } : {}),
       ...(name === 'gameName' && current.gameType === 'roulette' ? {
         playedGames: [],
@@ -706,11 +658,8 @@ export default function App() {
       rouletteBase: '',
       rouletteFinalBalance: '',
       playedGames: [],
-      slotStageResults: [],
       gameStartingBalance: '',
-      slotRecordConfirmed: false,
       rouletteRecordConfirmed: false,
-      slotGameStopped: false,
     }))
     setErrors({})
   }
@@ -726,59 +675,6 @@ export default function App() {
     setErrors({})
     setOutcome(null)
     setSuccessModalOpen(false)
-  }
-
-  function updateSlotStage(index, field, value) {
-    setValues((current) => {
-      const slotStageResults = current.slotStageResults.map((stage, stageIndex) => (
-        stageIndex === index
-          ? field === 'status'
-            ? { ...stage, status: value, winInstance: '', wonAmount: '', finalBalance: '' }
-            : { ...stage, [field]: value }
-          : stage
-      ))
-      const slotGameStopped = slotStageResults.some((stage) => (
-        stage.status === 'won' && stage.winInstance && Number(stage.winInstance) < 10
-      ))
-
-      return { ...current, slotStageResults, slotRecordConfirmed: false, slotGameStopped }
-    })
-    setErrors({})
-    setOutcome(null)
-    setSuccessModalOpen(false)
-  }
-
-  function addSlotRecord() {
-    const error = getStepError(2, {
-      ...values,
-      allowEarlyWinRecord: true,
-      slotGameStopped: false,
-      slotRecordConfirmed: true,
-    }, dailyLimit)
-    setErrors(error ? { [error.field]: error.message } : {})
-    if (error) return false
-
-    setValues((current) => ({
-      ...current,
-      completedGames: upsertCompletedGame(
-        current.completedGames,
-        createSlotGameRecord(current),
-        current.editingCompletedGameIndex,
-        current.depositAmount,
-      ),
-      gameType: '',
-      gameName: '',
-      rouletteBase: '',
-      rouletteFinalBalance: '',
-      playedGames: [],
-      slotStageResults: [],
-      gameStartingBalance: '',
-      slotRecordConfirmed: false,
-      rouletteRecordConfirmed: false,
-      editingCompletedGameIndex: null,
-      slotGameStopped: false,
-    }))
-    return true
   }
 
   function addRouletteRecord() {
@@ -806,12 +702,9 @@ export default function App() {
       rouletteBase: '',
       rouletteFinalBalance: '',
       playedGames: [],
-      slotStageResults: [],
       gameStartingBalance: '',
-      slotRecordConfirmed: false,
       rouletteRecordConfirmed: false,
       editingCompletedGameIndex: null,
-      slotGameStopped: false,
     }))
     return true
   }
@@ -868,8 +761,6 @@ export default function App() {
     setValues((current) => {
       const record = current.completedGames[index]
       if (!record) return current
-      const slotStageResults = record.slotStageResults || []
-
       return {
         ...current,
         editingCompletedGameIndex: index,
@@ -878,13 +769,8 @@ export default function App() {
         rouletteBase: record.rouletteBase || '',
         rouletteFinalBalance: record.gameType === 'roulette' ? String(record.finalBalance) : '',
         playedGames: record.playedGames || [],
-        slotStageResults,
         gameStartingBalance: String(record.startingBalance ?? current.depositAmount),
-        slotRecordConfirmed: false,
         rouletteRecordConfirmed: false,
-        slotGameStopped: slotStageResults.some((stage) => (
-          stage.status === 'won' && stage.winInstance && Number(stage.winInstance) < 10
-        )),
       }
     })
     setErrors({})
@@ -939,7 +825,7 @@ export default function App() {
     const error = validateCurrentStep(currentStep)
     if (error) {
       if (currentStep === 1 && (sessionHistoryLoading || sessionHistoryError)) return
-      if (['playedGames', 'rouletteFinalBalance', 'slotGameStopped', 'slotStageResults'].includes(error.field)) return
+      if (['playedGames', 'rouletteFinalBalance'].includes(error.field)) return
       setFailureMessage(error.message)
       return
     }
@@ -1032,7 +918,6 @@ export default function App() {
           finalBalance: game.finalBalance ?? null,
           rouletteBase: game.rouletteBase ?? null,
           playedGames: game.playedGames || [],
-          slotStageResults: game.slotStageResults || [],
         })),
       })
 
@@ -1110,8 +995,6 @@ export default function App() {
       errors={errors}
       onChange={handleChange}
       onPlayedGameChange={updatePlayedGame}
-      onSlotStageChange={updateSlotStage}
-      onAddSlotRecord={addSlotRecord}
       onAddRouletteRecord={addRouletteRecord}
       onAddPlayedGame={addPlayedGame}
       onRemovePlayedGame={removePlayedGame}
